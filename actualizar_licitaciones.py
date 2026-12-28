@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Actualiza los datos del panel de licitaciones activas de Mercado Público
-para la Región de O'Higgins.
+Actualiza los datos del panel de licitaciones de Mercado Público: todo el país, con una vista
+por región (la Región de O'Higgins es la principal).
 
 Qué hace, paso a paso:
   1. Pide a la API de Mercado Público el listado de licitaciones ACTIVAS del país.
   2. Para las que aún no conoce, consulta el detalle (organismo, unidad compradora,
      región, comuna, fechas, rubros, monto). El resultado queda en data/cache.json,
      así cada día solo se consultan las licitaciones nuevas (cuida el cupo diario).
-  3. Se queda con las de la Región de O'Higgins y genera docs/data.json,
-     que es lo que lee el dashboard (docs/index.html).
-  4. Seguimiento: las licitaciones de la región que dejan de estar activas pasan a una lista de
-     seguimiento. Cada cierto tiempo se consulta su estado (Cerrada, Desierta, Revocada, Adjudicada...)
-     y, si fue adjudicada, la empresa y el monto. Queda en docs/cerradas.json (docs/seguimiento.html).
+  3. Clasifica cada licitación por la región de la unidad compradora y genera un archivo por región
+     (docs/regiones/<region>.json) y un índice (docs/regiones.json). Para la Región de O'Higgins se
+     mantienen además docs/data.json y docs/cerradas.json (los usa el control de frecuencia del flujo).
+  4. Seguimiento: las licitaciones que dejan de estar activas pasan a una lista de seguimiento. Cada
+     cierto tiempo se consulta su estado (Cerrada, Desierta, Revocada, Adjudicada...) y, si fue
+     adjudicada, la empresa y el monto. Se siguen todas las licitaciones de todas las regiones
+     (docs/regiones/<region>-cerradas.json).
 
 El ticket de la API se lee SOLO desde la variable de entorno MERCADO_PUBLICO_TICKET
 (en GitHub: Settings > Secrets and variables > Actions). Nunca se escribe en archivos
@@ -44,6 +46,8 @@ RAIZ = Path(__file__).resolve().parent
 RUTA_CACHE = RAIZ / "data" / "cache.json"
 RUTA_SALIDA = RAIZ / "docs" / "data.json"
 RUTA_CERRADAS = RAIZ / "docs" / "cerradas.json"
+RUTA_REGIONES = RAIZ / "docs" / "regiones"
+RUTA_INDICE = RAIZ / "docs" / "regiones.json"
 TZ = ZoneInfo("America/Santiago")
 
 BASE_URL = os.environ.get("MP_BASE_URL", "https://api.mercadopublico.cl").rstrip("/")
@@ -67,6 +71,19 @@ REFRESCO_DIAS = int(os.environ.get("MP_REFRESCO_DIAS", "7"))
 SEG_MAX_DIAS = int(os.environ.get("MP_SEG_MAX_DIAS", "150"))
 SEG_MAX_CONSULTAS = int(os.environ.get("MP_SEG_MAX_CONSULTAS", "250"))
 SEG_RETENCION_DIAS = int(os.environ.get("MP_SEG_RETENCION_DIAS", "400"))
+# Todas las regiones reciben el mismo tratamiento que O'Higgins (vigentes, seguimiento de todas las cerradas,
+# historial). Para cuidar el tamaño de la caché en el repositorio, fuera de O'Higgins las cerradas se conservan
+# menos días (MP_SEG_RETENCION_OTRAS) y su descripción se guarda más corta; el resto es idéntico.
+REFRESCO_DIAS_OTRAS = int(os.environ.get("MP_REFRESCO_DIAS_OTRAS", str(REFRESCO_DIAS)))
+SEG_RETENCION_OTRAS = int(os.environ.get("MP_SEG_RETENCION_OTRAS", "120"))
+HISTORIAL_DIAS_OH = 420
+HISTORIAL_DIAS_OTRAS = 420
+# Largo máximo de la descripción que se guarda de una licitación vigente (y con la que se clasifica).
+DESC_MAX_OH = 1500
+DESC_MAX_OTRAS = 1500
+# Descripción que se conserva en la lista de cerradas de las regiones distintas de O'Higgins.
+DESC_CERRADA_OTRAS = 300
+REGION_PRINCIPAL = "ohiggins"
 # Plantilla del link directo a la ficha. Si Mercado Público cambia el formato,
 # basta ajustar esta línea. Alternativa:
 # https://www.mercadopublico.cl/fichaLicitacion.html?idLicitacion={codigo}
@@ -102,8 +119,13 @@ TIPOS = {  # referencial; los códigos no listados se muestran tal cual
 #  1) código de clasificación UNSPSC (solo familias de obra, ingeniería civil, terrenos y edificios),
 #  2) palabras específicas en el nombre o rubro (no palabras sueltas como "reposición" o "infraestructura"),
 #  3) organismos de obras públicas (MOP), salvo que el nombre indique otra cosa (aseo, vehículos, insumos...).
-AFIN_PREFIJOS = ("30", "721015", "721016", "721033", "7211", "7212", "7214", "7215", "8110",
-                 "95", "3910", "4010", "4014", "4017")
+# Solo familias propias de la obra (materiales de construcción, terrenos y edificios, servicios de edificación e
+# ingeniería civil). Se quitaron iluminación, calefacción y tuberías en general (3910, 4010, 4014, 4017): aparecen
+# en cualquier compra y marcaban como obra licitaciones de insumos o mobiliario.
+AFIN_PREFIJOS = ("30", "721015", "721016", "721033", "7211", "7212", "7214", "7215", "8110", "95")
+# Una licitación se considera de obra por código solo si al menos esta proporción de sus productos tiene código de obra
+# (antes bastaba UN producto, y las licitaciones con muchos productos distintos se marcaban casi siempre).
+PROPORCION_CODIGO = 0.5
 
 _OBJETOS_OBRA = (
     r"calles?|pasajes?|avenidas?|plazas?|parques?|canchas?|multicanchas?|sedes?|escuelas?|liceos?|colegios?|"
@@ -155,7 +177,11 @@ NO_OBRA = re.compile(
     r"pasajes? (?:aereos?|de bus|de avion|terrestres?)|seguro|capacitacion|mobiliario|impresora|fotocopiad|telefon|internet|uniformes?|vestuario|"
     r"transporte|traslado|evento|navidad|medicament|farmac|dental|odontolog|laboratorio|ambulancia|"
     r"fumigac|sanitizac|desratizac|examenes|reactivos?|oxigeno|ropa|calzado|"
-    r"vehiculos?|camionetas?|automoviles?|\bbuses\b|equipos? (?:medicos|computacionales|informaticos|de computacion)"
+    r"vehiculos?|camionetas?|automoviles?|\bbuses\b|equipos? (?:medicos|computacionales|informaticos|de computacion)|"
+    r"\binflables?\b|\bjuegos? (?:infantiles? )?(?:inflables?|recreativos?)\b|\bjuguetes?\b|\bsillas?\b|\bbancas?\b|\bescritorios?\b|"
+    r"\bmuebles?\b|articulos? de (?:oficina|escritorio|libreria|aseo|cocina)|\butiles\b|\bdispositivos? (?:medicos?|clinicos?|de administracion|de terapia)\b|"
+    r"intravenos|\bjeringas?\b|\bguantes\b|\bmascarillas?\b|material(?:es)? (?:clinicos?|medicos?|de oficina|de laboratorio|de aseo|de curacion)|"
+    r"\bregalos?\b|\bcanastas?\b|\bpremios?\b|\bgas licuado\b|\bflores\b|\bcortinas?\b"
 )
 # Nombres que EMPIEZAN con un verbo de obra (así se nombran casi todas las obras públicas:
 # "MEJORAMIENTO ...", "REPOSICION ...", "CONSERVACION ...", "CONSTRUCCION ...").
@@ -203,7 +229,7 @@ ESTUDIOS = re.compile(
 )
 
 # Versión de las reglas: si cambia, los registros guardados se vuelven a consultar y reclasificar.
-REGLAS_VERSION = 6
+REGLAS_VERSION = 7
 LINEAS = ("Obras", "Materiales y suministros", "Maquinaria y equipos", "Estudios y servicios técnicos")
 MOTIVOS = ("codigo", "nombre", "organismo", "descripcion")
 
@@ -236,12 +262,20 @@ def rubros_utiles(rubros):
     return [r for r in (rubros or []) if RUBRO_UTIL.search(normalizar(r))]
 
 
-def motivo_afin(nombre: str, rubros, sector: str, descripcion: str = ""):
+def rubros_de_obra(rubros):
+    """Rubros de construcción, pero solo si son la mayoría de los rubros de la licitación. Una compra de insumos
+    médicos o mobiliario trae un par de rubros sueltos de «tuberías» o «madera» que no la hacen una obra."""
+    todos = [r for r in (rubros or []) if r]
+    utiles = rubros_utiles(todos)
+    return utiles if utiles and len(utiles) * 2 >= len(todos) else []
+
+
+def motivo_afin(nombre: str, rubros, sector: str, descripcion: str = "", por_codigo: bool = False):
     """Por qué una licitación se considera de construcción (o None si no lo es):
     'nombre' (frases de obra, materiales, maquinaria o estudios en el nombre o en rubros de construcción),
     'organismo' (MOP y similares), 'descripcion' (al menos dos señales distintas en la descripción)."""
     t_solo_nombre = normalizar(nombre)
-    t_nom = normalizar(f"{nombre} {' '.join(rubros_utiles(rubros))}")
+    t_nom = normalizar(f"{nombre} {' '.join(rubros_de_obra(rubros))}")
     # Si el nombre habla de transporte, aseo, insumos, etc., solo cuenta como construcción si además
     # trae una señal clara de obra, material, maquinaria o estudio (no basta «ruta» o «carretera»,
     # que también aparecen en servicios de transporte). Los rubros y la descripción no lo rescatan.
@@ -249,6 +283,8 @@ def motivo_afin(nombre: str, rubros, sector: str, descripcion: str = ""):
         if (_senales(t_solo_nombre) - SENAL_DEBIL) or _material(t_solo_nombre):
             return "nombre"
         return None
+    if por_codigo:      # la mayoría de los productos tiene código de obra y el nombre no lo contradice
+        return "codigo"
     if _senales(t_solo_nombre) or _material(t_solo_nombre):
         return "nombre"
     if _senales(t_nom) or _material(t_nom):
@@ -268,7 +304,7 @@ def es_afin_texto(nombre: str, rubros, sector: str, descripcion: str = "") -> bo
 
 def linea_de(nombre: str, rubros) -> str:
     """Línea de negocio de una licitación de construcción: obras, materiales, maquinaria o estudios."""
-    t = normalizar(f"{nombre} {' '.join(rubros_utiles(rubros))}")
+    t = normalizar(f"{nombre} {' '.join(rubros_de_obra(rubros))}")
     if ESTUDIOS.search(t):
         return LINEAS[3]
     obra = AFIN_FUERTE.search(t) or AFIN_OBRA.search(t) or AFIN_MANT.search(t)
@@ -411,6 +447,51 @@ def consultar(params: dict, intentos: int = 5) -> dict:
 # --------------------------------------------------------------------------- #
 # Lógica de negocio
 # --------------------------------------------------------------------------- #
+# (slug, nombre, patrón sobre el texto normalizado de RegionUnidad, comunas de la región)
+REGIONES = [
+    ("arica", "Arica y Parinacota", r"arica|parinacota", 4),
+    ("tarapaca", "Tarapacá", r"tarapaca", 7),
+    ("antofagasta", "Antofagasta", r"antofagasta", 9),
+    ("atacama", "Atacama", r"atacama", 9),
+    ("coquimbo", "Coquimbo", r"coquimbo", 15),
+    ("valparaiso", "Valparaíso", r"valparaiso", 38),
+    ("metropolitana", "Metropolitana de Santiago", r"metropolitana|santiago", 52),
+    ("ohiggins", "O'Higgins", r"higgins|sexta region", 33),
+    ("maule", "Maule", r"\bmaule\b", 30),
+    ("nuble", "Ñuble", r"nuble", 21),
+    ("biobio", "Biobío", r"bio ?bio", 33),
+    ("araucania", "La Araucanía", r"araucania", 32),
+    ("losrios", "Los Ríos", r"los rios", 12),
+    ("loslagos", "Los Lagos", r"los lagos", 30),
+    ("aysen", "Aysén", r"aysen|ibanez del campo", 10),
+    ("magallanes", "Magallanes y la Antártica Chilena", r"magallanes|antartica", 11),
+]
+SLUGS = [r[0] for r in REGIONES]
+NOMBRE_REGION = {r[0]: r[1] for r in REGIONES}
+_PATRONES_REGION = [(r[0], re.compile(r[2])) for r in REGIONES]
+_ROMANOS = {"i": "tarapaca", "ii": "antofagasta", "iii": "atacama", "iv": "coquimbo", "v": "valparaiso",
+            "vi": "ohiggins", "vii": "maule", "viii": "biobio", "ix": "araucania", "x": "loslagos",
+            "xi": "aysen", "xii": "magallanes", "xiii": "metropolitana", "xiv": "losrios",
+            "xv": "arica", "xvi": "nuble"}
+_RE_ROMANO = re.compile(r"^(?:region\s+)?(xvi|xv|xiv|xiii|xii|xi|x|ix|viii|vii|vi|v|iv|iii|ii|i)\s+region\b|"
+                        r"^region\s+(xvi|xv|xiv|xiii|xii|xi|x|ix|viii|vii|vi|v|iv|iii|ii|i)\b")
+
+
+def region_de(region, comuna):
+    """Región (slug) de la unidad compradora, o None si no se puede determinar.
+    Ojo: es la región de quien compra, no necesariamente donde se ejecuta la obra."""
+    t = normalizar(region)
+    if t:
+        for slug, patron in _PATRONES_REGION:
+            if patron.search(t):
+                return slug
+        m = _RE_ROMANO.match(t)
+        if m:
+            return _ROMANOS.get(m.group(1) or m.group(2))
+        return None
+    return REGION_PRINCIPAL if normalizar(comuna) in COMUNAS_OHIGGINS else None
+
+
 def es_ohiggins(region, comuna) -> bool:
     r = normalizar(region)
     if r:
@@ -458,7 +539,7 @@ def estado_de(lic: dict, item_lista: dict) -> str:
         return "Publicada"
 
 
-def construir_registro(lic: dict, item_lista: dict, hoy: str) -> dict:
+def construir_registro(lic: dict, item_lista: dict, hoy: str, g: str = REGION_PRINCIPAL) -> dict:
     codigo = lic.get("CodigoExterno") or item_lista.get("CodigoExterno")
     comp = lic.get("Comprador") or {}
     fechas = lic.get("Fechas") or {}
@@ -468,18 +549,24 @@ def construir_registro(lic: dict, item_lista: dict, hoy: str) -> dict:
     unidad = (comp.get("NombreUnidad") or "").strip()
     sector, ministerio = clasificar(organismo, unidad)
 
-    rubros, afin_codigo = [], False
+    rubros = []
+    con_codigo = de_obra = 0
     for it in items:
         nombre = (it.get("Categoria") or "").strip()
         if nombre and nombre not in rubros:
             rubros.append(nombre)
-        for campo in ("CodigoCategoria", "CodigoProducto"):
-            cod = re.sub(r"\D", "", str(it.get(campo) or ""))
-            if len(cod) >= 8 and cod.startswith(AFIN_PREFIJOS):   # UNSPSC de 8 dígitos
-                afin_codigo = True
+        cods = [re.sub(r"\D", "", str(it.get(campo) or "")) for campo in ("CodigoCategoria", "CodigoProducto")]
+        cods = [c for c in cods if len(c) >= 8]          # UNSPSC de 8 dígitos
+        if cods:
+            con_codigo += 1
+            if any(c.startswith(AFIN_PREFIJOS) for c in cods):
+                de_obra += 1
+    # Por código solo si la mayoría de los productos de la licitación son de obra: un único ítem de obra
+    # (una tubería, una pintura) en una compra de insumos o mobiliario no la hace "afín a construcción".
+    afin_codigo = con_codigo > 0 and de_obra / con_codigo >= PROPORCION_CODIGO
     nombre_lic = (lic.get("Nombre") or item_lista.get("Nombre") or "").strip()
-    descripcion = (lic.get("Descripcion") or "").strip()[:1500]
-    motivo = "codigo" if afin_codigo else motivo_afin(nombre_lic, rubros, sector, descripcion)
+    descripcion = (lic.get("Descripcion") or "").strip()[:(DESC_MAX_OH if g == REGION_PRINCIPAL else DESC_MAX_OTRAS)]
+    motivo = motivo_afin(nombre_lic, rubros, sector, descripcion, por_codigo=afin_codigo)
     afin = motivo is not None
 
     monto = lic.get("MontoEstimado")
@@ -497,6 +584,7 @@ def construir_registro(lic: dict, item_lista: dict, hoy: str) -> dict:
         "unidad": unidad,
         "comuna": (comp.get("ComunaUnidad") or "").strip(),
         "region": (comp.get("RegionUnidad") or "").strip(),
+        "reg": g,
         "sector": sector,
         "ministerio": ministerio,
         "rubros": rubros[:6],
@@ -515,10 +603,13 @@ def construir_registro(lic: dict, item_lista: dict, hoy: str) -> dict:
 
 
 def construir_entrada(lic: dict, item_lista: dict, hoy: str) -> dict:
+    """Entrada de caché: r=1 (región identificada, con su registro en d y la región en g) o
+    r=0 (sin región identificable; n=1 marca que ya se consultó con la versión nacional)."""
     comp = lic.get("Comprador") or {}
-    if not es_ohiggins(comp.get("RegionUnidad"), comp.get("ComunaUnidad")):
-        return {"r": 0, "t": hoy}
-    return {"r": 1, "t": hoy, "d": construir_registro(lic, item_lista, hoy)}
+    g = region_de(comp.get("RegionUnidad"), comp.get("ComunaUnidad"))
+    if g is None:
+        return {"r": 0, "t": hoy, "n": 1}
+    return {"r": 1, "g": g, "t": hoy, "d": construir_registro(lic, item_lista, hoy, g)}
 
 
 # --------------------------------------------------------------------------- #
@@ -527,7 +618,7 @@ def construir_entrada(lic: dict, item_lista: dict, hoy: str) -> dict:
 # Cuando una licitación de la región deja de estar activa, queda en cache["cerradas"]. Cada cierto
 # tiempo se consulta su estado y, si fue adjudicada, la empresa y el monto adjudicado.
 CAMPOS_CERRADA = ("id", "nombre", "descripcion", "tipo_nombre", "organismo", "unidad", "comuna", "sector",
-                  "rubros", "afin_cod", "afin_motivo", "monto", "moneda", "publicacion", "cierre", "url")
+                  "rubros", "afin_cod", "afin_motivo", "reg", "reglas", "monto", "moneda", "publicacion", "cierre", "url")
 
 
 def a_fecha(texto):
@@ -629,8 +720,21 @@ def toca_revisar(c: dict, hoy_d) -> bool:
     return ultima is None or (hoy_d - ultima).days >= cada
 
 
+def _seguible(d: dict, g: str) -> bool:
+    """Se siguen todas las licitaciones de todas las regiones."""
+    return True
+
+
+def _compacta_region(d: dict, g: str) -> dict:
+    c = compactar(d)
+    if g != REGION_PRINCIPAL:
+        c["descripcion"] = (c.get("descripcion") or "")[:DESC_CERRADA_OTRAS]
+    c["reg"] = g
+    return c
+
+
 def pasar_a_seguimiento(cache: dict, activas: dict, ahora_iso: str, hoy: str) -> int:
-    """Las licitaciones de la región que ya no están activas (o cuyo plazo venció) pasan a seguimiento.
+    """Las licitaciones que ya no están activas (o cuyo plazo venció) pasan a seguimiento.
     Debe llamarse ANTES de borrar de la caché las que dejaron de estar activas."""
     cerradas = cache.setdefault("cerradas", {})
     cache.setdefault("seguimiento_desde", hoy)
@@ -639,18 +743,33 @@ def pasar_a_seguimiento(cache: dict, activas: dict, ahora_iso: str, hoy: str) ->
         if e.get("r") != 1 or cod in cerradas or not e.get("d"):
             continue
         d = e["d"]
+        g = e.get("g") or REGION_PRINCIPAL
+        if not _seguible(d, g):
+            continue
         cierre = fecha_iso((activas.get(cod) or {}).get("FechaCierre")) or d.get("cierre")
         if cod in activas and not (cierre and cierre < ahora_iso):
             continue                      # sigue abierta
-        c = compactar(d)
+        c = _compacta_region(d, g)
         c["cierre"] = cierre
         c.update(estado="Cerrada", estado_desde=hoy, revisado=None, adj=None, desde=hoy)
         cerradas[cod] = c
         nuevas += 1
-    limite = a_fecha(hoy) - timedelta(days=SEG_RETENCION_DIAS)
-    for cod in [k for k, c in cerradas.items() if (a_fecha(c.get("cierre")) or a_fecha(hoy)) < limite]:
+    hoy_d = a_fecha(hoy)
+    for cod in [k for k, c in cerradas.items()
+                if (a_fecha(c.get("cierre")) or hoy_d) < hoy_d - timedelta(
+                    days=SEG_RETENCION_DIAS if (c.get("reg") or REGION_PRINCIPAL) == REGION_PRINCIPAL else SEG_RETENCION_OTRAS)]:
         del cerradas[cod]
     return nuevas
+
+
+def _reclasificar(c: dict, lic: dict, hoy: str) -> None:
+    """Vuelve a calcular lo que depende del código de rubro con las reglas vigentes."""
+    g = c.get("reg") or REGION_PRINCIPAL
+    nuevo = construir_registro(lic, {}, hoy, g)
+    c["afin_cod"] = nuevo["afin_cod"]
+    c["rubros"] = (nuevo.get("rubros") or [])[:4]
+    c["reg"] = g
+    c["reglas"] = REGLAS_VERSION
 
 
 def seguimiento(cache: dict, activas: dict, hoy: str, ahora_iso: str, t0: float):
@@ -659,13 +778,19 @@ def seguimiento(cache: dict, activas: dict, hoy: str, ahora_iso: str, t0: float)
     historial = cache.get("historial") or {}
     descartadas = set(cache.setdefault("descartadas", []))
     hoy_d = a_fecha(hoy)
-    # Las que el panel ya había registrado en su historial pero no están en seguimiento (cerraron antes de
-    # existir esta función) se recuperan consultándolas por su código.
-    recuperar = [c for c in historial if c not in activas and c not in cerradas and c not in descartadas]
-    revisar = sorted((c for c, v in cerradas.items() if toca_revisar(v, hoy_d)),
+    # Las de O'Higgins que el panel ya había registrado en su historial pero no están en seguimiento (cerraron
+    # antes de existir esta función) se recuperan consultándolas por su código.
+    recuperar = [c for c, v in historial.items()
+                 if (len(v) < 4 or v[3] == REGION_PRINCIPAL)
+                 and c not in activas and c not in cerradas and c not in descartadas]
+    # Registros guardados con otra versión de las reglas de clasificación: se consultan de nuevo.
+    rehacer = sorted(c for c, v in cerradas.items() if v.get("reglas") != REGLAS_VERSION)
+    set_rehacer = set(rehacer)
+    revisar = sorted((c for c, v in cerradas.items() if c not in set_rehacer and toca_revisar(v, hoy_d)),
                      key=lambda c: cerradas[c].get("revisado") or "")
-    cola = [(c, True) for c in recuperar] + [(c, False) for c in revisar]
-    log(f"Seguimiento: {len(cerradas)} en la lista; por recuperar del historial: {len(recuperar)}; por revisar: {len(revisar)}")
+    cola = [(c, False) for c in rehacer] + [(c, True) for c in recuperar] + [(c, False) for c in revisar]
+    log(f"Seguimiento: {len(cerradas)} en la lista; por reclasificar: {len(rehacer)}; "
+        f"por recuperar del historial: {len(recuperar)}; por revisar: {len(revisar)}")
     consultadas = seguidas = 0
     for cod, recuperando in cola:
         if consultadas >= SEG_MAX_CONSULTAS:
@@ -693,21 +818,26 @@ def seguimiento(cache: dict, activas: dict, hoy: str, ahora_iso: str, t0: float)
             if recuperando:
                 descartadas.add(cod)
             else:
-                cerradas[cod]["revisado"] = hoy
+                c = cerradas[cod]
+                c["revisado"] = hoy
+                if c.get("reglas") != REGLAS_VERSION:     # no se puede recalcular el código: se descarta por prudencia
+                    c["afin_cod"], c["reglas"] = False, REGLAS_VERSION
         else:
             lic = listado[0]
             if recuperando:
                 entrada = construir_entrada(lic, {}, hoy)
-                if entrada.get("r") != 1:
+                if entrada.get("r") != 1 or not _seguible(entrada["d"], entrada["g"]):
                     descartadas.add(cod)
                     time.sleep(PAUSA_SEG)
                     continue
-                c = compactar(entrada["d"])
+                c = _compacta_region(entrada["d"], entrada["g"])
                 c.update(estado="Cerrada", estado_desde=hoy, revisado=None, adj=None, desde=hoy)
                 cerradas[cod] = c
             else:
                 c = cerradas[cod]
             if aplicar_detalle(c, lic, {}, hoy, ahora_iso):
+                if c.get("reglas") != REGLAS_VERSION:
+                    _reclasificar(c, lic, hoy)
                 c["final"] = resultado_final(c, hoy_d)
             else:
                 cerradas.pop(cod, None)
@@ -718,32 +848,60 @@ def seguimiento(cache: dict, activas: dict, hoy: str, ahora_iso: str, t0: float)
     return consultadas, False
 
 
-def exportar_cerradas(cache: dict, hoy: str) -> int:
-    """Escribe docs/cerradas.json con la tabla de seguimiento."""
-    regs = []
+def clasificar_cerrada(r: dict):
+    """Motivo por el que una cerrada es afín (o None), con las reglas vigentes. El código de rubro solo se
+    respeta si el registro se calculó con la versión actual de las reglas (los antiguos marcaban de más)."""
+    vigente = r.get("reglas") == REGLAS_VERSION
+    motivo = motivo_afin(r.get("nombre", ""), r.get("rubros"), r.get("sector", ""), r.get("descripcion", ""),
+                         por_codigo=bool(r.get("afin_cod")) and vigente)
+    if motivo is None and vigente and r.get("afin_motivo") == "descripcion":
+        motivo = "descripcion"        # se clasificó por la descripción completa, que aquí está recortada
+    return motivo
+
+
+def exportar_cerradas(cache: dict, hoy: str) -> dict:
+    """Escribe docs/regiones/<region>-cerradas.json (una por región) y, para O'Higgins, docs/cerradas.json.
+    Devuelve {region: (total, afines)}."""
+    por_region = {s: [] for s in SLUGS}
     for c in (cache.get("cerradas") or {}).values():
         r = dict(c)
-        motivo = "codigo" if r.pop("afin_cod", False) else motivo_afin(
-            r.get("nombre", ""), r.get("rubros"), r.get("sector", ""), r.get("descripcion", ""))
-        if motivo is None and r.get("afin_motivo") == "descripcion":
-            motivo = "descripcion"        # se clasificó por la descripción completa, que aquí está recortada
+        g = r.get("reg") or REGION_PRINCIPAL
+        if g not in por_region:
+            continue
+        motivo = clasificar_cerrada(r)
+        r.pop("afin_cod", None)
+        r["reg"] = g
         r["afin"] = motivo is not None
         r["afin_motivo"] = motivo
         r["linea"] = linea_de(r.get("nombre", ""), r.get("rubros")) if motivo else None
         for k in ("final", "desde"):
             r.pop(k, None)
-        regs.append(r)
-    regs.sort(key=lambda r: (r.get("cierre") or "", r.get("id") or ""), reverse=True)
-    salida = {
-        "generado": datetime.now(TZ).isoformat(timespec="seconds"),
-        "generado_texto": datetime.now(TZ).strftime("%d-%m-%Y %H:%M"),
-        "fuente": "Dirección ChileCompra - API de Mercado Público",
-        "desde": cache.get("historial_desde") or cache.get("seguimiento_desde") or hoy,
-        "total": len(regs),
-        "licitaciones": regs,
-    }
-    escribir_atomico(RUTA_CERRADAS, json.dumps(salida, ensure_ascii=False, separators=(",", ":")))
-    return len(regs)
+        por_region[g].append(r)
+    ahora = datetime.now(TZ)
+    cuentas = {}
+    for g, regs in por_region.items():
+        regs.sort(key=lambda r: (r.get("cierre") or "", r.get("id") or ""), reverse=True)
+        if g == REGION_PRINCIPAL:
+            desde = cache.get("historial_desde") or cache.get("seguimiento_desde") or hoy
+        else:
+            desde = cache.get("seguimiento_desde_nac") or hoy
+        salida = {
+            "generado": ahora.isoformat(timespec="seconds"),
+            "generado_texto": ahora.strftime("%d-%m-%Y %H:%M"),
+            "fuente": "Dirección ChileCompra - API de Mercado Público",
+            "reg": g,
+            "region_nombre": NOMBRE_REGION[g],
+            "solo_afines": False,
+            "desde": desde,
+            "total": len(regs),
+            "licitaciones": regs,
+        }
+        texto = json.dumps(salida, ensure_ascii=False, separators=(",", ":"))
+        escribir_atomico(RUTA_REGIONES / f"{g}-cerradas.json", texto)
+        if g == REGION_PRINCIPAL:
+            escribir_atomico(RUTA_CERRADAS, texto)     # copia con el nombre de siempre
+        cuentas[g] = (len(regs), sum(1 for r in regs if r.get("afin")))
+    return cuentas
 
 
 # --------------------------------------------------------------------------- #
@@ -767,8 +925,85 @@ def escribir_atomico(ruta: Path, contenido: str) -> None:
     tmp.replace(ruta)
 
 
+def _j(o) -> str:
+    return json.dumps(o, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+
+
+def serializar_cache(cache: dict) -> str:
+    """JSON válido con una entrada por línea en los diccionarios grandes: git guarda solo las líneas que
+    cambian y el historial del repositorio no crece con cada ejecución."""
+    partes = []
+    for k in sorted(cache):
+        v = cache[k]
+        if k in ("detalles", "cerradas", "historial") and isinstance(v, dict):
+            filas = ",\n".join(f"{_j(str(c))}:{_j(x)}" for c, x in sorted(v.items()))
+            partes.append(f"{_j(k)}:{{\n{filas}\n}}" if filas else f"{_j(k)}:{{}}")
+        else:
+            partes.append(f"{_j(k)}:{_j(v)}")
+    return "{\n" + ",\n".join(partes) + "\n}\n"
+
+
 def guardar_cache(cache: dict) -> None:
-    escribir_atomico(RUTA_CACHE, json.dumps(cache, ensure_ascii=False, separators=(",", ":"), sort_keys=True))
+    escribir_atomico(RUTA_CACHE, serializar_cache(cache))
+
+
+def _reevaluar(reg: dict) -> str | None:
+    """Motivo de afinidad con las reglas vigentes, sobre lo ya guardado."""
+    if reg.get("reglas") != REGLAS_VERSION:
+        # Aún no se vuelve a consultar con las reglas nuevas: se aplican solo las de texto (sin el código de
+        # rubro, que era la causa de los falsos positivos) hasta que se actualice.
+        return motivo_afin(reg.get("nombre", ""), reg.get("rubros"), reg.get("sector", ""), reg.get("descripcion", ""))
+    return motivo_afin(reg.get("nombre", ""), reg.get("rubros"), reg.get("sector", ""), reg.get("descripcion", ""),
+                       por_codigo=bool(reg.get("afin_cod")))
+
+
+def _escribir_regiones(por_region, historial, activas, cache, hoy, parcial, sin_clasificar, sin_migrar):
+    """Un archivo de vigentes por región + el índice con los conteos."""
+    hist_por_region = {s: [] for s in SLUGS}
+    for v in historial.values():
+        g = v[3] if len(v) > 3 else REGION_PRINCIPAL
+        if g in hist_por_region:
+            hist_por_region[g].append(v[:3])
+    ahora = datetime.now(TZ)
+    base = {
+        "generado": ahora.isoformat(timespec="seconds"),   # hora de término, no de inicio
+        "generado_texto": ahora.strftime("%d-%m-%Y %H:%M"),
+        "fuente": "Dirección ChileCompra - API de Mercado Público",
+        "total_activas_pais": len(activas),
+        "sin_clasificar": sin_clasificar,
+        "sin_migrar": sin_migrar,
+        "parcial": parcial,
+        "demo": DEMO,
+    }
+    indice = dict(base)
+    indice["regiones"] = {}
+    for g in SLUGS:
+        regs = por_region[g]
+        desde = (cache.get("historial_desde") if g == REGION_PRINCIPAL else cache.get("historial_desde_nac"))
+        salida = dict(base)
+        salida.update({
+            "reg": g,
+            "region_nombre": NOMBRE_REGION[g],
+            "total_region": len(regs),
+            "historial_desde": desde,
+            "historial": sorted(hist_por_region[g]),
+            "licitaciones": regs,
+        })
+        texto = json.dumps(salida, ensure_ascii=False, separators=(",", ":"))
+        escribir_atomico(RUTA_REGIONES / f"{g}.json", texto)
+        if g == REGION_PRINCIPAL:
+            salida_legacy = dict(salida)
+            escribir_atomico(RUTA_SALIDA, json.dumps(salida_legacy, ensure_ascii=False, separators=(",", ":")))
+        indice["regiones"][g] = {
+            "nombre": NOMBRE_REGION[g],
+            "comunas": next(r[3] for r in REGIONES if r[0] == g),
+            "vigentes": len(regs),
+            "afines": sum(1 for r in regs if r.get("afin")),
+        }
+    sin_region = sum(1 for c in activas if (cache["detalles"].get(c) or {}).get("r") == 0
+                     and (cache["detalles"].get(c) or {}).get("n"))
+    indice["sin_region"] = sin_region
+    return indice
 
 
 # --------------------------------------------------------------------------- #
@@ -809,9 +1044,11 @@ def main() -> int:
     cache = cargar_cache()
     detalles = cache["detalles"]
     inicializado = bool(cache.get("inicializado"))
+    cache.setdefault("seguimiento_desde_nac", hoy)
+    cache.setdefault("historial_desde_nac", hoy)
     nuevas_cerradas = pasar_a_seguimiento(cache, activas, ahora_iso, hoy)   # antes de borrar las inactivas
     if nuevas_cerradas:
-        log(f"Licitaciones de la región que pasan a seguimiento (ya no están activas): {nuevas_cerradas}")
+        log(f"Licitaciones que pasan a seguimiento (ya no están activas): {nuevas_cerradas}")
     for cod in [c for c in detalles if c not in activas]:  # ya no están activas
         del detalles[cod]
 
@@ -819,11 +1056,23 @@ def main() -> int:
         if e.get("r") == 1 and (e.get("d") or {}).get("reglas") != REGLAS_VERSION:
             e["t"] = "2000-01-01"
 
-    limite_refresco = (ahora - timedelta(days=REFRESCO_DIAS)).strftime("%Y-%m-%d")
-    refrescar = [c for c, e in detalles.items() if e.get("r") == 1 and e.get("t", hoy) < limite_refresco]
+    lim_oh = (ahora - timedelta(days=REFRESCO_DIAS)).strftime("%Y-%m-%d")
+    lim_otras = (ahora - timedelta(days=REFRESCO_DIAS_OTRAS)).strftime("%Y-%m-%d")
+    refrescar_oh, refrescar_otras, sin_migrar_lista = [], [], []
+    for c, e in detalles.items():
+        if e.get("r") == 1:
+            if (e.get("g") or REGION_PRINCIPAL) == REGION_PRINCIPAL:
+                if e.get("t", hoy) < lim_oh:
+                    refrescar_oh.append(c)
+            elif e.get("t", hoy) < lim_otras:
+                refrescar_otras.append(c)
+        elif not e.get("n"):     # entradas de la versión anterior (solo O'Higgins): se consultan una vez más
+            sin_migrar_lista.append(c)
     nuevas = [c for c in activas if c not in detalles]
-    pendientes = refrescar + nuevas
-    log(f"Por consultar en detalle: {len(nuevas)} nuevas + {len(refrescar)} a refrescar")
+    # Orden: primero lo de O'Higgins y lo nuevo, luego la migración nacional y al final el refresco de las demás.
+    pendientes = refrescar_oh + nuevas + sin_migrar_lista + refrescar_otras
+    log(f"Por consultar en detalle: {len(nuevas)} nuevas + {len(refrescar_oh)} de O'Higgins a refrescar + "
+        f"{len(sin_migrar_lista)} por clasificar por región + {len(refrescar_otras)} de otras regiones a refrescar")
 
     consultadas = fallidas = seguidas = 0
     parcial, motivo = False, ""
@@ -891,70 +1140,78 @@ def main() -> int:
         guardar_cache(cache)
 
     sin_clasificar = sum(1 for c in activas if c not in detalles)
+    sin_migrar = sum(1 for c in activas if (detalles.get(c) or {}).get("r") == 0 and not detalles[c].get("n"))
     if not sin_clasificar and not inicializado:  # primera carga completa: desde ahora se marcan las nuevas
         cache["inicializado"] = True
         guardar_cache(cache)
+    if not sin_migrar:
+        cache["nacional"] = True
     if sin_clasificar:
         parcial = True
         motivo = motivo or "algunas consultas fallaron y se reintentarán en la próxima ejecución"
-    log(f"Detalles consultados: {consultadas}; fallidos: {fallidas}; sin clasificar: {sin_clasificar}")
+    if sin_migrar:
+        parcial = True
+        motivo = motivo or f"falta clasificar por región {sin_migrar} licitaciones; sigue en la próxima ejecución"
+    log(f"Detalles consultados: {consultadas}; fallidos: {fallidas}; sin clasificar: {sin_clasificar}; por clasificar por región: {sin_migrar}")
     if parcial:
         log(f"Actualización PARCIAL: {motivo}.")
 
-    registros = []
+    por_region = {s: [] for s in SLUGS}
     for cod, e in detalles.items():
         if e.get("r") != 1 or cod not in activas:
             continue
+        g = e.get("g") or REGION_PRINCIPAL
+        if g not in por_region:
+            continue
         reg = dict(e["d"])
+        reg["reg"] = g
         reg["visto"] = e.get("v")
         # Las reglas de texto pueden mejorar entre ejecuciones: se reevalúan sobre lo ya guardado.
-        if reg.get("reglas") != REGLAS_VERSION:      # aún sin reclasificar (ejecución parcial): se mantiene lo anterior
-            motivo = "nombre" if reg.get("afin") else None
-        elif reg.get("afin_cod"):
-            motivo = "codigo"
-        else:
-            motivo = motivo_afin(reg.get("nombre", ""), reg.get("rubros"), reg.get("sector", ""), reg.get("descripcion", ""))
-        reg["afin"] = motivo is not None
-        reg["afin_motivo"] = motivo
-        reg["linea"] = linea_de(reg.get("nombre", ""), reg.get("rubros")) if motivo else None
+        motivo_a = _reevaluar(reg)
+        reg["afin"] = motivo_a is not None
+        reg["afin_motivo"] = motivo_a
+        reg["linea"] = linea_de(reg.get("nombre", ""), reg.get("rubros")) if motivo_a else None
         cierre_lista = fecha_iso(activas[cod].get("FechaCierre"))
         if cierre_lista:  # el listado trae el cierre vigente (por si se amplió el plazo)
             reg["cierre"] = cierre_lista
         if reg.get("cierre") and reg["cierre"] < ahora_iso:  # ya no recibe ofertas
             continue
-        registros.append(reg)
-    registros.sort(key=lambda r: (r.get("cierre") or "9999", r.get("id") or ""))
+        por_region[g].append(reg)
+    for regs in por_region.values():
+        regs.sort(key=lambda r: (r.get("cierre") or "9999", r.get("id") or ""))
 
-    # Historial: cada licitación de la región queda registrada (aunque luego cierre), con su fecha de
-    # publicación, monto en CLP y si es de construcción. Con él se arma la evolución mensual.
+    # Historial: cada licitación queda registrada (aunque luego cierre), con su fecha de publicación, monto en
+    # CLP y si es de construcción. Con él se arma la evolución mensual. O'Higgins: [pub, clp, afin];
+    # otras regiones: [pub, clp, afin, región].
     historial = cache.setdefault("historial", {})
     cache.setdefault("historial_desde", hoy)
-    for r in registros:
-        pub = (r.get("publicacion") or r.get("visto") or hoy)[:10]
-        clp = r["monto"] if (r.get("moneda") in (None, "CLP", "Peso Chileno") and r.get("monto")) else 0
-        historial[r["id"]] = [pub, int(clp), 1 if r.get("afin") else 0]
+    for g, regs in por_region.items():
+        for r in regs:
+            pub = (r.get("publicacion") or r.get("visto") or hoy)[:10]
+            clp = r["monto"] if (r.get("moneda") in (None, "CLP", "Peso Chileno") and r.get("monto")) else 0
+            fila = [pub, int(clp), 1 if r.get("afin") else 0]
+            if g != REGION_PRINCIPAL:
+                fila.append(g)
+            historial[r["id"]] = fila
+    corte_oh = (ahora - timedelta(days=HISTORIAL_DIAS_OH)).strftime("%Y-%m-%d")
+    corte_otras = (ahora - timedelta(days=HISTORIAL_DIAS_OTRAS)).strftime("%Y-%m-%d")
+    for cod in [k for k, v in historial.items() if v[0] < (corte_oh if len(v) < 4 else corte_otras)]:
+        del historial[cod]
     guardar_cache(cache)
 
-    salida = {
-        "generado": datetime.now(TZ).isoformat(timespec="seconds"),   # hora de término, no de inicio
-        "generado_texto": datetime.now(TZ).strftime("%d-%m-%Y %H:%M"),
-        "fuente": "Dirección ChileCompra - API de Mercado Público",
-        "total_activas_pais": len(activas),
-        "total_region": len(registros),
-        "sin_clasificar": sin_clasificar,
-        "parcial": parcial,
-        "demo": DEMO,
-        "historial_desde": cache.get("historial_desde"),
-        "historial": sorted(historial.values()),
-        "licitaciones": registros,
-    }
-    escribir_atomico(RUTA_SALIDA, json.dumps(salida, ensure_ascii=False, separators=(",", ":")))
-    log(f"Listo: {len(registros)} licitaciones vigentes en la Región de O'Higgins.")
+    indice = _escribir_regiones(por_region, historial, activas, cache, hoy, parcial, sin_clasificar, sin_migrar)
+    log(f"Listo: {sum(len(v) for v in por_region.values())} licitaciones vigentes en el país; "
+        f"{len(por_region[REGION_PRINCIPAL])} en la Región de O'Higgins.")
     try:
-        total_seg = exportar_cerradas(cache, hoy)
-        log(f"Seguimiento: {total_seg} licitaciones cerradas en docs/cerradas.json")
+        cuentas = exportar_cerradas(cache, hoy)
+        for g, (n, na) in cuentas.items():
+            indice["regiones"][g]["cerradas"] = n
+            indice["regiones"][g]["cerradas_afines"] = na
+        log(f"Seguimiento: {sum(n for n, _ in cuentas.values())} licitaciones cerradas exportadas "
+            f"({cuentas[REGION_PRINCIPAL][0]} en O'Higgins)")
     except Exception as e:  # noqa: BLE001
-        log(f"Aviso: no se pudo escribir cerradas.json: {ocultar(type(e).__name__ + ': ' + str(e))}")
+        log(f"Aviso: no se pudo escribir las cerradas: {ocultar(type(e).__name__ + ': ' + str(e))}")
+    escribir_atomico(RUTA_INDICE, json.dumps(indice, ensure_ascii=False, separators=(",", ":")))
     return 0
 
 
