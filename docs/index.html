@@ -452,6 +452,7 @@ td .pico .ic{width:14px;height:14px;margin:0}
   .kpi[role="button"]:hover,.lic:hover,.pchip:hover{transform:none}
 }
 </style>
+<link rel="stylesheet" href="tema.css">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
@@ -537,6 +538,14 @@ td .pico .ic{width:14px;height:14px;margin:0}
 
   <section class="kpis" id="kpis" aria-label="Indicadores"></section>
 
+  <section class="panel regla" id="regla" aria-label="Regla de plazos">
+    <h2>Regla de plazos</h2>
+    <p class="nota">Cuántas licitaciones cierran cada día, desde hoy. Respeta los filtros activos. Haga clic en una barra para ver solo ese día.</p>
+    <div class="rg-wrap" id="rg-in"></div>
+    <div class="rg-ley" aria-hidden="true"><span><i class="l1"></i>Cierran en 3 días o menos</span><span><i class="l2"></i>Cierran en 4 días o más</span><span><i class="l3"></i>Sábado o domingo</span><span class="rg-sin" id="rg-sin"></span></div>
+    <div class="rg-estado" id="rg-estado" hidden></div>
+  </section>
+
   <section class="panel" aria-label="Oportunidades destacadas">
     <h2><svg class="ic" aria-hidden="true"><use href="#i-star"/></svg>Oportunidades destacadas</h2>
     <p class="nota">Calculadas sobre las licitaciones que muestran los filtros actuales. Los montos se comparan solo en pesos (CLP) y solo entre licitaciones que lo informan.</p>
@@ -562,6 +571,7 @@ td .pico .ic{width:14px;height:14px;margin:0}
       </div>
       <div><label for="f-sector">Sector</label><select id="f-sector"></select></div>
       <div><label for="f-organismo">Organismo comprador</label><select id="f-organismo"></select></div>
+      <div id="w-region" hidden><label for="f-region">Región</label><select id="f-region"></select></div>
       <div><label for="f-comuna">Comuna</label><select id="f-comuna"></select></div>
       <div><label for="f-tramo">Días restantes</label><select id="f-tramo"></select></div>
       <div><label for="f-monto">Monto estimado</label><select id="f-monto"></select></div>
@@ -577,7 +587,7 @@ td .pico .ic{width:14px;height:14px;margin:0}
     </div>
   </section>
 
-  <section class="panel" aria-label="Mapa por comuna">
+  <section class="panel" aria-label="Mapa por comuna" id="sec-mapa">
     <div class="mapa-cab">
       <div>
         <h2><svg class="ic" aria-hidden="true"><use href="#i-pin"/></svg>Mapa de licitaciones por comuna</h2>
@@ -620,7 +630,7 @@ td .pico .ic{width:14px;height:14px;margin:0}
     <div class="cards" id="vista-cards"></div>
     <div class="scroll" id="vista-tabla" hidden>
       <table>
-        <caption style="position:absolute;left:-9999px">Licitaciones vigentes en la Región de O'Higgins</caption>
+        <caption style="position:absolute;left:-9999px">Licitaciones vigentes de la región elegida</caption>
         <colgroup>
           <col style="width:10%"><col style="width:13%"><col style="width:21%"><col style="width:16%">
           <col style="width:8%"><col style="width:11%"><col style="width:11%"><col style="width:10%">
@@ -641,6 +651,7 @@ td .pico .ic{width:14px;height:14px;margin:0}
     <div class="panel"><h2>Por tramo de monto (CLP)</h2><p class="nota">Muchas licitaciones no publican monto estimado.</p><div class="barras" id="g-monto"></div></div>
     <div class="panel"><h2>Por sector</h2><p class="nota">Número de licitaciones.</p><div class="barras" id="g-sector"></div></div>
     <div class="panel"><h2>Monto informado por sector</h2><p class="nota">Suma en CLP, solo licitaciones con monto.</p><div class="barras" id="g-sector-m"></div></div>
+    <div class="panel" id="p-g-region" hidden><h2>Por región</h2><p class="nota">Número de licitaciones. Haga clic en una barra para ver solo esa región.</p><div class="barras" id="g-region"></div></div>
     <div class="panel"><h2>Por comuna (top 8)</h2><p class="nota">Número de licitaciones.</p><div class="barras" id="g-comuna"></div></div>
     <div class="panel"><h2>Monto informado por comuna (top 8)</h2><p class="nota">Suma en CLP, solo licitaciones con monto.</p><div class="barras" id="g-comuna-m"></div></div>
     <div class="panel"><h2>Organismos compradores (top 8)</h2><p class="nota">Número de licitaciones.</p><div class="barras" id="g-org"></div></div>
@@ -675,10 +686,14 @@ td .pico .ic{width:14px;height:14px;margin:0}
 <footer>
   <p id="pie-datos"></p>
   <p><strong>Fuente:</strong> Dirección ChileCompra, API de Mercado Público (api.mercadopublico.cl). Los campos «Sector», «Afín a construcción», «Línea de negocio», el tipo de proyecto (el ícono, según palabras del nombre, la descripción y los rubros), las alertas («Urgente», «Próxima», «Nueva»), la evolución mensual, la ubicación en el mapa (centro referencial de cada comuna) y los días restantes son cálculos referenciales de la CChC O'Higgins, no datos oficiales de ChileCompra.</p>
+  <p>La región de cada licitación es la de la unidad que compra (dato de Mercado Publico), no necesariamente el lugar donde se ejecuta la obra. Fuera de la Región de O'Higgins el panel funciona desde que se incorporó el resto del país, por lo que su historial es más corto.</p>
   <p>Mapa: © colaboradores de OpenStreetMap. Biblioteca Leaflet. Antes de decidir, revise siempre las bases, los plazos y las eventuales modificaciones en la ficha oficial de cada licitación en Mercado Público.</p>
 </footer>
 
 <script src="vendor/leaflet/leaflet.js"></script>
+<script src="region.js"></script>
+<script src="escenas.js"></script>
+<script src="comunas.js"></script>
 <script>
 (function(){
 'use strict';
@@ -712,7 +727,27 @@ var COMUNAS=[
  ['Santa Cruz',-34.6333,-71.3667]
 ];
 var COM={}; COMUNAS.forEach(function(c){COM[norm(c[0])]={nombre:c[0],lat:c[1],lng:c[2]};});
-function comunaCanon(raw){var k=norm(raw);if(!k)return '';if(COM[k])return COM[k].nombre;return String(raw).trim();}
+/* Resto de las regiones: centro de cada comuna (comunas.js, calculado con los polígonos comunales de la BCN). */
+var REGION_BBOX=null;
+(function(){
+  var G=window.COMUNAS_GEO||{}, regs=REG.pais?Object.keys(G):[REG.slug], pts=[];
+  regs.forEach(function(s){(G[s]||[]).forEach(function(c){
+    var k=norm(c[0]); if(!COM[k])COM[k]={nombre:c[0],lat:c[1],lng:c[2]};
+    if(c[2]>-80)pts.push([c[1],c[2]]);    // sin islas oceánicas (Rapa Nui, Juan Fernández) para encuadrar
+  });});
+  REGION_BBOX=pts.length?pts:null;
+  // escrituras distintas del mismo nombre que usa Mercado Público
+  var AL={coyhaique:'coihaique',marchigue:'marchihue','llay llay':'llaillay','con con':'concon','til til':'tiltil','alto bio bio':'alto biobio',
+    'puerto natales':'natales','rapa nui':'isla de pascua','paihuano':'paiguano','trehuaco':'treguaco','ohiggins':'ohiggins'};
+  Object.keys(AL).forEach(function(a){if(!COM[a]&&COM[AL[a]])COM[a]=COM[AL[a]];else if(!COM[a]&&COM[norm(AL[a])])COM[a]=COM[norm(AL[a])];});
+})();
+var VISTAS={};
+/* Fuera de O'Higgins las comunas no vienen de una lista fija: se unifican mayúsculas y tildes entre registros. */
+function prepararComunas(lics){
+  lics.forEach(function(l){var k=norm(l.comuna);if(!k||COM[k])return;var t=REG.tituloComuna(l.comuna), a=VISTAS[k];
+    if(!a||(/[áéíóúñ]/.test(t)&&!/[áéíóúñ]/.test(a)))VISTAS[k]=t;});
+}
+function comunaCanon(raw){var k=norm(raw);if(!k)return '';if(COM[k])return COM[k].nombre;return VISTAS[k]||REG.tituloComuna(raw);}
 
 var TRAMOS=[['0-3','0 a 3 días'],['4-7','4 a 7 días'],['8-14','8 a 14 días'],['15-30','15 a 30 días'],['31+','Más de 30 días']];
 function tramo(d){return d<=3?'0-3':d<=7?'4-7':d<=14?'8-14':d<=30?'15-30':'31+';}
@@ -725,7 +760,7 @@ function tramoMonto(l){
 var ORDEN_TIPOS=['L1','LE','LP','LQ','LR','LS'];
 
 var filas=[], datos=null;
-var F0={q:'',sector:'',organismo:'',comuna:'',tramo:'',monto:'',tipo:'',rubro:'',linea:'',afin:true,nueva:false,alerta:'',rapido:'',proy:''};
+var F0={q:'',region:'',sector:'',organismo:'',comuna:'',tramo:'',monto:'',tipo:'',rubro:'',linea:'',afin:true,nueva:false,alerta:'',rapido:'',proy:'',dia:''};
 
 /* Tipo de proyecto: clasificación referencial por palabras clave. Se mira primero el NOMBRE de la licitación;
    solo si el nombre no dice nada se mira la descripción y, al final, los rubros. El orden de las reglas importa. */
@@ -791,6 +826,7 @@ function prepararFilas(lics){
 function pasa(f,omitir){
   var l=f.l;
   if(F.q){var ts=norm(F.q).split(' ').filter(Boolean);for(var i=0;i<ts.length;i++){if(f.texto.indexOf(ts[i])<0)return false;}}
+  if(omitir!=='region' && F.region && l.reg!==F.region)return false;
   if(omitir!=='sector' && F.sector && l.sector!==F.sector)return false;
   if(omitir!=='organismo' && F.organismo && l.organismo!==F.organismo)return false;
   if(omitir!=='comuna' && F.comuna && f.comuna!==F.comuna)return false;
@@ -800,6 +836,7 @@ function pasa(f,omitir){
   if(omitir!=='linea' && F.linea && l.linea!==F.linea)return false;
   if(omitir!=='rubro' && F.rubro && (l.rubros||[]).indexOf(F.rubro)<0)return false;
   if(omitir!=='proy' && F.proy && f.pr!==F.proy)return false;
+  if(omitir!=='dia' && F.dia!==''){ if(F.dia==='mas'){ if(!(f.dias>30&&f.dias<9999))return false; } else if(f.dias!==F.dia)return false; }
   // 'scope' = ignora además el alcance (construcción / todas); 'rapidos' = ignora los filtros rápidos de las cifras
   if(F.afin && !l.afin && omitir!=='scope')return false;
   if(omitir!=='alerta' && omitir!=='rapidos' && omitir!=='scope'){
@@ -849,6 +886,8 @@ function prepararFiltros(){
   var s=contar(filas,function(f){return f.l.sector;}), o=contar(filas,function(f){return f.l.organismo;}),
       c=contar(filas,function(f){return f.comuna;}), t=contar(filas,function(f){return f.l.tipo;}), r={};
   filas.forEach(function(f){(f.l.rubros||[]).forEach(function(x){r[x]=(r[x]||0)+1;});});
+  if(REG.pais){var rg=contar(filas,function(f){return f.l.reg;});
+    llenarSelect('#f-region','Todas las regiones',REG.lista.filter(function(r){return rg[r[0]];}).sort(function(a,b){return rg[b[0]]-rg[a[0]];}).map(function(r){return [r[0],r[1]+' ('+rg[r[0]]+')'];}));}
   llenarSelect('#f-sector','Todos los sectores',ordenar(s).map(function(k){return [k,k+' ('+s[k]+')'];}));
   llenarSelect('#f-organismo','Todos los organismos',ordenar(o).map(function(k){return [k,k+' ('+o[k]+')'];}));
   llenarSelect('#f-comuna','Todas las comunas',ordenar(c).map(function(k){return [k,k+' ('+c[k]+')'];}));
@@ -906,12 +945,12 @@ function kpis(){
   var kp=$('#kpis');
   kp.classList.toggle('entra',primeraCarga);
   kp.innerHTML=
-    kpi('vigentes','','i-doc','Licitaciones vigentes',nf.format(n),n,(n===total?'Toda la región':'de '+nf.format(total)+' en la región'),pc(n,total),'del total regional',null,'Ver todas en el listado')+
+    kpi('vigentes','','i-doc','Licitaciones vigentes',nf.format(n),n,(n===total?(REG.pais?'Todo el país':'Toda la región'):'de '+nf.format(total)+(REG.pais?' en el país':' en la región')),pc(n,total),(REG.pais?'del total nacional':'del total regional'),null,'Ver todas en el listado')+
     kpi('sem',' alerta','i-clock','Cierran en 7 días o menos',nf.format(sem),sem,'Requieren decisión pronta',pc(sem,n),'de las vigentes',rap==='sem','Ver en el listado')+
     kpi('nueva','','i-bell','Nuevas (últimas 48 horas)',nf.format(nuevas),nuevas,'Publicadas en los últimos 2 días',pc(nuevas,n),'de las vigentes',!!F.nueva&&!rap,'Ver en el listado')+
     kpi('afin','','i-hat','Afines a construcción',nf.format(afin),afin,'Clasificación referencial',pc(afin,baseS.length),'de las licitaciones',!!F.afin,'Ver solo afines')+
     kpi('conmonto','','i-coin','Monto informado (CLP)',(clp.length?fmtMM(suma):'—'),null,(clp.length?'Mediana '+fmtMM(med)+' · ':'')+nf.format(clp.length)+' de '+nf.format(n)+' con monto',pc(clp.length,n),'informa monto en pesos',rap==='conmonto','Solo con monto')+
-    kpi('comunas','','i-pin','Comunas con licitaciones',nf.format(ncom),ncom,'de '+COMUNAS.length+' comunas de la región',pc(ncom,COMUNAS.length),'de las comunas',null,'Ver en el mapa');
+    kpi('comunas','','i-pin','Comunas con licitaciones',nf.format(ncom),ncom,'de '+nf.format(REG.comunas)+' comunas '+(REG.pais?'del país':'de la región'),pc(ncom,REG.comunas),'de las comunas',null,'Ver en el mapa');
   var red=reducido();
   kp.querySelectorAll('.val[data-n]').forEach(function(el){
     var k=el.closest('.kpi').getAttribute('data-kpi'), fin=+el.getAttribute('data-n'), desde=(k in kpiPrev)?kpiPrev[k]:0;
@@ -981,6 +1020,7 @@ function activos(){
   if(F.alerta==='urg')a.push(['alerta','Urgentes (hoy o mañana)']);
   if(F.alerta==='prox')a.push(['alerta','Próximas (2 a 3 días)']);
   if(F.proy)a.push(['proy','Proyecto: '+PROY_POR_K[F.proy].t]);
+  if(F.dia!=='')a.push(['dia','Cierre: '+etqDia(F.dia)]);
   $('#activo').innerHTML=a.length?'<span class="lbl">Mostrando solo:</span>'+a.map(function(x){
     return '<span class="achip">'+esc(x[1])+'<button type="button" data-quitar="'+x[0]+'" aria-label="Quitar filtro: '+esc(x[1])+'"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></span>';
   }).join(''):'';
@@ -1085,7 +1125,7 @@ function lineas(el,et,val,o){
 var EVO=null;
 function evolucion(){
   var h=(datos&&datos.historial)||[], el=$('#evo-in');
-  $('#evo-alcance').textContent='Licitaciones de la región agrupadas por mes de publicación. Alcance actual: '+(F.afin?'construcción e infraestructura':'todas las licitaciones')+' (cambie el selector de arriba para ver el otro).';
+  $('#evo-alcance').textContent='Licitaciones '+REG.deLugar+' agrupadas por mes de publicación. Alcance actual: '+(F.afin?'construcción e infraestructura':'todas las licitaciones')+' (cambie el selector de arriba para ver el otro).';
   var hs=h.filter(function(r){return !F.afin||r[2]===1;});
   if(!hs.length){el.innerHTML='<div class="vacio-g">Aún no hay historial acumulado. Se irá completando con cada actualización automática.</div>';EVO=null;return;}
   var hoyMs=Math.floor(ahoraCL()/DIA)*DIA, hoy=dstr(hoyMs), mesAct=hoy.slice(0,7);
@@ -1187,9 +1227,9 @@ function resumenSemana(){
   var linea=n?(function(){var u=[];cats.forEach(function(c){u.push(c[0]+' ('+c[1]+')');});return u.join(', ');})():'';
   var peq=clp.filter(function(f){return f.l.monto<5e7;}).length;
   function gran(f){return bonito(f.l.nombre,110)+' — '+bonito(f.l.organismo)+(f.comuna?' ('+f.comuna+')':'')+', '+(esCLP(f.l)?fmtMM(f.l.monto):'monto no informado')+', '+textoPlazo(f)+' [ID '+f.l.id+']';}
-  ASUNTO='Licitaciones '+(F.afin?'de construcción ':'')+'en O\'Higgins · semana del '+rango;
+  ASUNTO='Licitaciones '+(F.afin?'de construcción ':'')+REG.lugarCorto+' · semana del '+rango;
   var T=['Estimados socios y socias:','',
-    'Compartimos el resumen semanal de las licitaciones vigentes '+(F.afin?'de construcción e infraestructura ':'')+'en la Región de O\'Higgins, publicadas en Mercado Público entre '+entre+'.',''];
+    'Compartimos el resumen semanal de las licitaciones vigentes '+(F.afin?'de construcción e infraestructura ':'')+REG.enLugar+', publicadas en Mercado Público entre '+entre+'.',''];
   if(n){
     T.push('LO MÁS RELEVANTE DE LA SEMANA');
     T.push('• '+pl(n,'licitación nueva','licitaciones nuevas')+(clp.length?', con un monto informado total de '+fmtMM(total)+' ('+nf.format(clp.length)+' de '+nf.format(n)+' informan monto en pesos)':', ninguna con monto en pesos informado')+'.');
@@ -1201,14 +1241,14 @@ function resumenSemana(){
     T.push('PRINCIPALES LICITACIONES');
     top.slice(0,5).forEach(function(f,i){T.push((i+1)+'. '+gran(f));});
     T.push('');
-  } else {T.push('En este período no se registraron licitaciones nuevas '+(F.afin?'de construcción ':'')+'vigentes en la región.');T.push('');}
+  } else {T.push('En este período no se registraron licitaciones nuevas '+(F.afin?'de construcción ':'')+'vigentes '+REG.enLugar+'.');T.push('');}
   if(pronto.length){
     T.push('CIERRAN PRONTO (no deje pasar la fecha)');
     pronto.slice(0,4).forEach(function(f){T.push('• '+gran(f));});
     T.push('');
   }
   T.push('En el panel puede filtrar por comuna, organismo, monto o tipo de negocio, ver la ficha de cada licitación y abrir su enlace directo a Mercado Público:');
-  T.push(location.origin+location.pathname.replace(/index\.html$/,''));
+  T.push(location.origin+location.pathname.replace(/index\.html$/,'')+(REG.esOH?'':'?region='+REG.slug));
   T.push('');
   T.push('Quedamos atentos a sus comentarios.');
   T.push('');
@@ -1233,7 +1273,7 @@ function resumenSemana(){
         return '<li><button type="button" class="lnk" data-ficha="'+esc(f.l.id)+'">'+esc(String(f.l.nombre).slice(0,100))+'</button>'+
           '<small>'+esc(f.l.organismo)+(f.comuna?' · '+esc(f.comuna):'')+' · '+(esCLP(f.l)?fmtMM(f.l.monto):'monto no informado')+' · '+esc(textoPlazo(f))+'</small></li>';}).join('')+'</ol></div>';
   } else h+='<div class="vacio-g">No hay licitaciones nuevas de este alcance en los últimos 7 días.</div>';
-  var url=location.origin+location.pathname.replace(/index\.html$/,'');
+  var url=location.origin+location.pathname.replace(/index\.html$/,'')+(REG.esOH?'':'?region='+REG.slug);
   var cuerpo=esc(TEXTO_SEM).replace(esc(url),'<a href="'+esc(url)+'">'+esc(url)+'</a>');
   h+='<div class="msg-cab"><h3>Mensaje resumen de la semana</h3><p class="nota" style="margin:2px 0 8px">'+esc(ASUNTO)+'. Puede seleccionar el texto y copiarlo.</p></div><div class="msg" id="sem-msg">'+cuerpo+'</div>';
   el.innerHTML=h;
@@ -1302,6 +1342,9 @@ function graficos(){
   a=filtradas('monto'); c=contar(a,function(f){return f.mt;});
   barras('#g-monto',MONTOS.map(function(x){return {k:x[0],nombre:x[1],val:c[x[0]]||0,txt:nf.format(c[x[0]]||0),neu:(x[0]==='sin'||x[0]==='otra')};}),'monto',{largo:true});
 
+  if(REG.pais){a=filtradas('region'); c=contar(a,function(f){return f.l.reg;});
+    barras('#g-region',ordenar(c).map(function(k){return {k:k,nombre:REG.nombreDe(k),val:c[k],txt:nf.format(c[k])};}),'region',{largo:true});}
+
   a=filtradas('sector'); c=contar(a,function(f){return f.l.sector;});
   barras('#g-sector',top(c,8).map(function(k){return {k:k,nombre:k,val:c[k],txt:nf.format(c[k])};}),'sector');
   m=sumar(a,function(f){return f.l.sector;});
@@ -1323,8 +1366,9 @@ function graficos(){
 /* ---- Mapa ---- */
 var mapa=null, capa=null, ajustado=false;
 function iniciarMapa(){
+  if(REG.pais)$('#mapa').style.height=(window.innerWidth<700?'560px':'680px');   // el país es largo y angosto: se necesita más alto
   if(typeof L==='undefined'){$('#mapa').innerHTML='<div class="estado"><strong>No se pudo cargar el mapa</strong>Los gráficos y el listado siguen disponibles.</div>';return;}
-  mapa=L.map('mapa',{scrollWheelZoom:false}).setView([-34.4,-71.15],9);
+  mapa=L.map('mapa',{scrollWheelZoom:false}).setView(REG.esOH?[-34.4,-71.15]:[-33.5,-71],REG.esOH?9:REG.pais?4:8);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
     attribution:'&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">colaboradores de OpenStreetMap</a>',
     maxZoom:18}).addTo(mapa);
@@ -1339,6 +1383,7 @@ function limitesMapa(){
 function centrarMapa(){
   if(!mapa)return;
   var b=limitesMapa();
+  if(!b&&REGION_BBOX)b=L.latLngBounds(REGION_BBOX);
   if(b)mapa.fitBounds(b,{padding:[40,40],maxZoom:10});else mapa.setView([-34.4,-71.15],9);
 }
 function mapaActualizar(){
@@ -1354,7 +1399,7 @@ function mapaActualizar(){
     var fs=g[k].slice().sort(function(x,y){return x.ms===y.ms?0:(x.ms<y.ms?-1:1);}), c=COM[k], n=fs.length;
     var urg=fs.some(function(f){return f.dias<=7;}), sel=(F.comuna===c.nombre);
     var clp=fs.filter(function(f){return esCLP(f.l);}), suma=clp.reduce(function(s,f){return s+f.l.monto;},0);
-    var tam=Math.round(30+Math.min(34,Math.sqrt(n)*8));
+    var tam=REG.pais?Math.round(26+Math.min(22,Math.sqrt(n)*4)):Math.round(30+Math.min(34,Math.sqrt(n)*8));
     var icono=L.divIcon({className:'mk-wrap',iconSize:[tam,tam],html:'<div class="mk'+(urg?' urg':'')+(sel?' sel':'')+'" style="width:'+tam+'px;height:'+tam+'px">'+n+'</div>'});
     var lista=fs.slice(0,4).map(function(f){
       var d=f.ms===Infinity?'sin fecha':(f.dias===0?'hoy':f.dias===1?'1 día':f.dias+' días');
@@ -1421,7 +1466,7 @@ function tarjetaLic(f,ahora,n){
         '<h3><button type="button" class="lnk nombre" data-ficha="'+esc(l.id)+'">'+esc(l.nombre)+'</button></h3></div>'+desc+
       '<div class="lic-meta">'+
         '<span><svg class="ic" aria-hidden="true"><use href="#i-org"/></svg><span class="tx"><span class="org">'+esc(l.organismo)+'</span>'+(l.unidad&&l.unidad!==l.organismo?'<small>'+esc(l.unidad)+'</small>':'')+'</span></span>'+
-        '<span><svg class="ic" aria-hidden="true"><use href="#i-pin"/></svg>'+esc(f.comuna||'Sin comuna')+'</span>'+
+        '<span><svg class="ic" aria-hidden="true"><use href="#i-pin"/></svg>'+esc(f.comuna||'Sin comuna')+(REG.pais&&l.reg?' · '+esc(REG.cortoDe(l.reg)):'')+'</span>'+
       '</div>'+
       '<div class="lic-tags">'+(l.afin?'<span class="etq" title="'+esc(MOTIVOS[l.afin_motivo]||'Clasificación referencial')+'">Afín a construcción</span>':'')+
         (l.afin&&l.linea?'<span class="etq lin">'+esc(l.linea)+'</span>':'')+(l.sector?'<span class="etq lin">'+esc(l.sector)+'</span>':'')+
@@ -1457,7 +1502,7 @@ function tabla(arr){
       '<td data-et="Licitación"><span class="pico" role="img" aria-label="Tipo de proyecto: '+esc(pj.t)+'" title="'+esc(pj.t)+'">'+iconoProy(pj)+'</span><button type="button" class="lnk nombre" data-ficha="'+esc(l.id)+'">'+esc(l.nombre)+'</button>'+(l.descripcion&&l.descripcion!==l.nombre?'<span class="desc">'+esc(l.descripcion.slice(0,140))+(l.descripcion.length>140?'…':'')+'</span>':'')+
         (l.tipo?'<span class="tipo">'+esc(l.tipo)+' · '+esc(l.tipo_nombre||'')+'</span>':'')+(f.nueva?'<span class="etq nueva">Nueva</span>':'')+(l.afin?'<span class="etq" title="'+esc(MOTIVOS[l.afin_motivo]||'Clasificación referencial')+'">Afín a construcción</span>':'')+(l.afin&&l.linea?'<span class="etq lin">'+esc(l.linea)+'</span>':'')+'</td>'+
       '<td data-et="Organismo comprador"><span class="org">'+esc(l.organismo)+'</span>'+(l.unidad?'<span class="uni">'+esc(l.unidad)+'</span>':'')+(l.ministerio?'<span class="min">'+esc(l.ministerio)+'</span>':'')+'</td>'+
-      '<td data-et="Comuna">'+esc(f.comuna||'—')+'</td>'+
+      '<td data-et="Comuna">'+esc(f.comuna||'—')+(REG.pais&&l.reg?'<span class="uni">'+esc(REG.cortoDe(l.reg))+'</span>':'')+'</td>'+
       '<td data-et="Sector">'+esc(l.sector||'—')+'</td>'+
       '<td data-et="Rubro">'+rubTxt+'</td>'+
       '<td class="monto" data-et="Monto estimado">'+fmtMonto(l.monto,l.moneda)+'</td>'+
@@ -1473,22 +1518,62 @@ function tabla(arr){
     '<button type="button" id="p-ant"'+(pagina<=1?' disabled':'')+'>← Anterior</button><span>Página '+pagina+' de '+paginas+'</span><button type="button" id="p-sig"'+(pagina>=paginas?' disabled':'')+'>Siguiente →</button>':'';
 }
 
+/* ---- Regla de plazos: licitaciones por día de cierre ---- */
+function fechaDia(n){
+  var hoy0=Math.floor(ahoraCL()/DIA)*DIA;
+  return new Date(hoy0+n*DIA).toLocaleDateString('es-CL',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'}).replace('.','');
+}
+function etqDia(v){
+  if(v==='mas')return 'en más de 30 días';
+  if(v===0)return 'hoy';
+  if(v===1)return 'mañana ('+fechaDia(1)+')';
+  return 'en '+v+' días ('+fechaDia(v)+')';
+}
+function regla(){
+  var base=filtradas('dia'), cnt=new Array(31).fill(0), mas=0, sin=0;
+  base.forEach(function(f){
+    if(f.dias>=9999)sin++; else if(f.dias>30)mas++; else if(f.dias>=0)cnt[f.dias]++;
+  });
+  var max=Math.max(1,mas,Math.max.apply(null,cnt)), hoy0=Math.floor(ahoraCL()/DIA)*DIA, H=118;
+  var cols='', reg='';
+  for(var d=0;d<31;d++){
+    var dow=new Date(hoy0+d*DIA).getUTCDay(), fin=(dow===0||dow===6), n=cnt[d];
+    var et=(n===0?'Sin licitaciones':nf.format(n)+(n===1?' licitación que cierra ':' licitaciones que cierran '))+etqDia(d);
+    cols+='<button type="button" class="rg-c'+(d<=3?' u':'')+(fin?' fin':'')+(n===0?' v':'')+(String(F.dia)===String(d)?' on':'')+'" data-dia="'+d+'" aria-pressed="'+(String(F.dia)===String(d)?'true':'false')+'" aria-label="'+esc(et)+'" title="'+esc(et)+'">'+
+      '<span class="n">'+(n?n:'')+'</span><span class="b" style="height:'+(n?Math.max(4,Math.round(n/max*H)):0)+'px"></span></button>';
+    var m=(d%7===0);
+    reg+='<i'+(m?' class="m"':'')+'>'+(m?'<em>'+(d===0?'hoy':d+' d')+'</em>':'')+'</i>';
+  }
+  var etm=(mas===0?'Sin licitaciones':nf.format(mas)+(mas===1?' licitación que cierra':' licitaciones que cierran'))+' en más de 30 días';
+  var on=(F.dia==='mas');
+  $('#rg-in').innerHTML='<div class="rg'+(F.dia!==''?' sel':'')+'" role="group" aria-label="Licitaciones por día de cierre">'+
+    '<div><div class="rg-cols">'+cols+'</div><div class="rg-reg" aria-hidden="true">'+reg+'</div></div>'+
+    '<div><button type="button" class="rg-mas'+(on?' on':'')+'" data-dia="mas" aria-pressed="'+(on?'true':'false')+'" aria-label="'+esc(etm)+'" title="'+esc(etm)+'"><span class="n">'+(mas?nf.format(mas):'')+'</span><span class="b" style="height:'+(mas?Math.max(4,Math.round(mas/max*H)):0)+'px"></span></button><div class="rg-mas-et" aria-hidden="true">+30 d</div></div></div>';
+  $('#rg-sin').textContent=sin?nf.format(sin)+(sin===1?' licitación sin fecha de cierre no se muestra':' licitaciones sin fecha de cierre no se muestran'):'';
+  var es=$('#rg-estado');
+  if(F.dia!==''){
+    var k=filtradas().length;
+    es.hidden=false;
+    es.innerHTML='<span><b>'+nf.format(k)+'</b> '+(k===1?'licitación cierra ':'licitaciones cierran ')+esc(etqDia(F.dia))+'</span><button type="button" id="rg-ver">Ver en el listado</button><button type="button" data-quitar="dia">Quitar filtro</button>';
+  }else{es.hidden=true;es.innerHTML='';}
+}
+
 function render(){
   var arr=filtradas().sort(cmp);
-  kpis(); proyChips(); activos(); destacadas(arr); alertas(); mapaActualizar(); graficos(); evolucion(); resumenSemana(); cabecera(); tabla(arr);
+  kpis(); regla(); proyChips(); activos(); destacadas(arr); alertas(); mapaActualizar(); graficos(); evolucion(); resumenSemana(); cabecera(); tabla(arr);
 }
 
 function exportarCSV(){
   var arr=filtradas().sort(cmp);
-  var cab=['ID','Licitación','Organismo','Unidad compradora','Comuna','Sector','Ministerio','Rubros','Línea de negocio','Tipo','Monto estimado','Moneda','Fecha de cierre','Días restantes','Link ficha'];
+  var cab=['ID','Licitación','Organismo','Unidad compradora','Comuna','Región','Sector','Ministerio','Rubros','Línea de negocio','Tipo','Monto estimado','Moneda','Fecha de cierre','Días restantes','Link ficha'];
   function q(v){v=String(v==null?'':v);return '"'+v.replace(/"/g,'""')+'"';}
   var lin=[cab.map(q).join(';')];
   arr.forEach(function(f){var l=f.l;
-    lin.push([l.id,l.nombre,l.organismo,l.unidad,f.comuna,l.sector,l.ministerio||'',(l.rubros||[]).join(' | '),l.linea||'',l.tipo||'',l.monto==null?'':l.monto,l.moneda||'',fmtFecha(l.cierre),f.ms===Infinity?'':f.dias,urlSegura(l)].map(q).join(';'));
+    lin.push([l.id,l.nombre,l.organismo,l.unidad,f.comuna,REG.nombreDe(l.reg||REG.slug),l.sector,l.ministerio||'',(l.rubros||[]).join(' | '),l.linea||'',l.tipo||'',l.monto==null?'':l.monto,l.moneda||'',fmtFecha(l.cierre),f.ms===Infinity?'':f.dias,urlSegura(l)].map(q).join(';'));
   });
   var blob=new Blob(['﻿'+lin.join('\r\n')],{type:'text/csv;charset=utf-8'});
   var a=document.createElement('a'), hoy=new Date().toISOString().slice(0,10);
-  a.href=URL.createObjectURL(blob); a.download='licitaciones_ohiggins_'+hoy+'.csv';
+  a.href=URL.createObjectURL(blob); a.download='licitaciones_'+REG.slug+'_'+hoy+'.csv';
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(function(){URL.revokeObjectURL(a.href);},2000);
 }
 
@@ -1508,7 +1593,7 @@ function contarAlcance(){
 }
 
 function ligar(){
-  var map={'#f-sector':'sector','#f-organismo':'organismo','#f-comuna':'comuna','#f-tramo':'tramo','#f-monto':'monto','#f-tipo':'tipo','#f-linea':'linea','#f-rubro':'rubro'};
+  var map={'#f-region':'region','#f-sector':'sector','#f-organismo':'organismo','#f-comuna':'comuna','#f-tramo':'tramo','#f-monto':'monto','#f-tipo':'tipo','#f-linea':'linea','#f-rubro':'rubro'};
   Object.keys(map).forEach(function(id){$(id).addEventListener('change',function(e){F[map[id]]=e.target.value;pagina=1;render();});});
   var t; $('#f-q').addEventListener('input',function(e){clearTimeout(t);var v=e.target.value;t=setTimeout(function(){F.q=v;pagina=1;render();},180);});
   document.querySelectorAll('.seg').forEach(function(b){b.addEventListener('click',function(){F.afin=b.getAttribute('data-alc')==='1';sincAlcance();pagina=1;render();});});
@@ -1538,6 +1623,9 @@ function ligar(){
     if(fi){abrirFicha(fi.getAttribute('data-ficha'));return;}
     var kp=e.target.closest&&e.target.closest('[data-kpi]');
     if(kp){aplicarKpi(kp.getAttribute('data-kpi'));return;}
+    var rd=e.target.closest&&e.target.closest('[data-dia]');
+    if(rd){var vd=rd.getAttribute('data-dia');F.dia=(String(F.dia)===vd)?'':(vd==='mas'?'mas':+vd);pagina=1;render();var re2=document.querySelector('#regla [data-dia="'+vd+'"]');if(re2)re2.focus({preventScroll:true});return;}
+    if(e.target.closest&&e.target.closest('#rg-ver')){irATabla();return;}
     var pc=e.target.closest&&e.target.closest('[data-proy]');
     if(pc){var kk=pc.getAttribute('data-proy');F.proy=(F.proy===kk)?'':kk;pagina=1;render();var pe=document.querySelector('#proy [data-proy="'+kk+'"]');if(pe)pe.focus({preventScroll:true});return;}
     var qx=e.target.closest&&e.target.closest('[data-quitar]');
@@ -1547,6 +1635,7 @@ function ligar(){
       else if(kq==='nueva'){F.nueva=false;$('#f-nueva').checked=false;}
       else if(kq==='alerta')F.alerta='';
       else if(kq==='rapido')F.rapido='';
+      else if(kq==='dia')F.dia='';
       if(!F.rapido&&!F.nueva&&!F.alerta&&ordenAntes){orden=ordenAntes;ordenAntes=null;}
       pagina=1;render();return;
     }
@@ -1573,21 +1662,23 @@ function ligar(){
 }
 
 function iniciar(d){
-  datos=d; filas=prepararFilas(d.licitaciones||[]);
+  $('#centrar').textContent=REG.pais?'Ver todo el país':'Ver toda la región';
+  datos=d; prepararComunas(d.licitaciones||[]); filas=prepararFilas(d.licitaciones||[]);
+  $('#w-region').hidden=!REG.pais; $('#p-g-region').hidden=!REG.pais;
   $('#actualizado').textContent='Actualizado: '+(d.generado_texto||'—')+' (hora de Chile)';
   var av='';
   if(d.demo)av+='<div class="aviso demo" role="note">DATOS DE EJEMPLO: este panel muestra información simulada para probar el diseño. No corresponde a licitaciones reales.</div>';
-  if(d.parcial)av+='<div class="aviso info" role="note">Actualización parcial: faltan '+nf.format(d.sin_clasificar||0)+' licitaciones por clasificar. Se completarán en la próxima ejecución automática.</div>';
+  if(d.parcial)av+='<div class="aviso info" role="note">Actualización parcial: faltan '+nf.format((d.sin_clasificar||0)+(d.sin_migrar||0))+' licitaciones por clasificar. Se completarán en las próximas ejecuciones automáticas'+(d.sin_migrar?' (se está incorporando el resto del país al panel)':'')+'.</div>';
   $('#avisos').innerHTML=av;
-  $('#pie-datos').textContent='Se revisaron '+nf.format(d.total_activas_pais||0)+' licitaciones activas del país; '+nf.format(d.total_region||0)+' correspondían a la Región de O\'Higgins al momento de la actualización.';
+  $('#pie-datos').textContent='Se revisaron '+nf.format(d.total_activas_pais||0)+' licitaciones activas del país; '+nf.format(d.total_region||0)+(REG.pais?' se pudieron asignar a una región (según la unidad compradora).':' correspondían '+REG.deLugar+' (según la unidad compradora) al momento de la actualización.');
   porId={}; filas.forEach(function(f){porId[f.l.id]=f;});
   iniciarMapa(); prepararFiltros(); contarAlcance(); sincAlcance(); ligar(); render();
   var mh=/^#ficha=(.+)$/.exec(location.hash||'');
   if(mh){try{abrirFicha(decodeURIComponent(mh[1]));}catch(e){}}
 }
 
-fetch('data.json?v='+Date.now(),{cache:'no-store'})
-  .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
+REG.montar({titulo:'Licitaciones activas',metrica:'vigentes'});
+REG.vigentes()
   .then(iniciar)
   .catch(function(e){
     $('#actualizado').textContent='Sin datos';

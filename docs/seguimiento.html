@@ -205,6 +205,7 @@ tbody.anim tr{animation:filaEntra .4s cubic-bezier(.2,.7,.2,1) both;animation-de
   .kpi[role="button"]:hover,.chip:hover{transform:none}
 }
 </style>
+<link rel="stylesheet" href="tema.css">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
@@ -295,6 +296,7 @@ tbody.anim tr{animation:filaEntra .4s cubic-bezier(.2,.7,.2,1) both;animation-de
         <input type="search" id="f-q" placeholder="Ej.: pavimentación, Constructora, 76.111.222-3">
       </div>
       <div><label for="f-organismo">Organismo comprador</label><select id="f-organismo"></select></div>
+      <div id="w-region" hidden><label for="f-region">Región</label><select id="f-region"></select></div>
       <div><label for="f-comuna">Comuna</label><select id="f-comuna"></select></div>
       <div><label for="f-linea">Línea de negocio</label><select id="f-linea"></select></div>
       <div><label for="f-periodo">Cerradas en el período</label><select id="f-periodo">
@@ -333,10 +335,13 @@ tbody.anim tr{animation:filaEntra .4s cubic-bezier(.2,.7,.2,1) both;animation-de
 
 <footer>
   <p id="pie-datos"></p>
-  <p><strong>Cómo se construye esta hoja:</strong> cuando una licitación de la región deja de estar activa en Mercado Público, el panel la pasa a esta lista y consulta periódicamente su estado: cada 2 días durante las dos primeras semanas tras el cierre, luego cada 7 días hasta los 60 días y cada 14 días hasta los 150 días. El resultado (adjudicada, desierta, revocada) y la empresa adjudicada los informa el organismo comprador, y pueden demorar semanas en aparecer. Una licitación «Cerrada» es una que aún no informa resultado.</p>
+  <p><strong>Cómo se construye esta hoja:</strong> cuando una licitación deja de estar activa en Mercado Público, el panel la pasa a esta lista y consulta periódicamente su estado: cada 2 días durante las dos primeras semanas tras el cierre, luego cada 7 días hasta los 60 días y cada 14 días hasta los 150 días. El resultado (adjudicada, desierta, revocada) y la empresa adjudicada los informa el organismo comprador, y pueden demorar semanas en aparecer. Una licitación «Cerrada» es una que aún no informa resultado.</p>
+  <p>Se siguen todas las licitaciones de todas las regiones. En la Región de O'Higgins el historial se conserva hasta 400 días tras el cierre y en las demás regiones hasta 120 días, y parte desde que se incorporó el resto del país al panel. La región es la de la unidad que compra, no necesariamente la del lugar de la obra.</p>
   <p>Los montos adjudicados son la suma de cantidad por monto unitario adjudicado por ítem que informa la API, en la moneda de la licitación (pesos cuando no se informa otra). Para licitaciones adjudicadas a varias empresas se muestra el detalle por empresa. «Línea de negocio», «Afín a construcción» y el ícono de tipo de proyecto son clasificaciones referenciales, no datos oficiales de ChileCompra. Antes de decidir, revise siempre la ficha y el acta oficial en Mercado Público. Si un enlace de «Acta» no abre, entre por «Mercado Público ↗» y busque el acta de adjudicación en la ficha de la licitación.</p>
 </footer>
 
+<script src="region.js"></script>
+<script src="escenas.js"></script>
 <script>
 (function(){
 'use strict';
@@ -360,7 +365,12 @@ function fmtMM(v){return v>=1e6?'$ '+nf.format(Math.round(v/1e6))+' MM':'$ '+nf.
 
 var COMUNAS=['Rancagua','Codegua','Coinco','Coltauco','Doñihue','Graneros','Las Cabras','Machalí','Malloa','Mostazal','Olivar','Peumo','Pichidegua','Quinta de Tilcoco','Rengo','Requínoa','San Vicente','Pichilemu','La Estrella','Litueche','Marchihue','Navidad','Paredones','San Fernando','Chépica','Chimbarongo','Lolol','Nancagua','Palmilla','Peralillo','Placilla','Pumanque','Santa Cruz'];
 var COM={}; COMUNAS.forEach(function(c){COM[norm(c)]=c;});
-function comunaCanon(raw){var k=norm(raw);if(!k)return '';return COM[k]||String(raw).trim();}
+var VISTAS={};
+function prepararComunas(lics){
+  lics.forEach(function(l){var k=norm(l.comuna);if(!k||COM[k])return;var t=REG.tituloComuna(l.comuna), a=VISTAS[k];
+    if(!a||(/[áéíóúñ]/.test(t)&&!/[áéíóúñ]/.test(a)))VISTAS[k]=t;});
+}
+function comunaCanon(raw){var k=norm(raw);if(!k)return '';return COM[k]||VISTAS[k]||REG.tituloComuna(raw);}
 
 /* Tipo de proyecto: clasificación referencial por palabras clave. Se mira primero el NOMBRE de la licitación;
    solo si el nombre no dice nada se mira la descripción y, al final, los rubros. El orden de las reglas importa. */
@@ -407,7 +417,7 @@ var MOTIVOS={
 };
 
 var filas=[], datos=null, pagina=1;
-var F0={q:'',organismo:'',comuna:'',linea:'',periodo:'',estado:'',conmonto:false,afin:true};
+var F0={q:'',region:'',organismo:'',comuna:'',linea:'',periodo:'',estado:'',conmonto:false,afin:true};
 // Grupos de estados que usan las cifras: «Desiertas o revocadas» y «Sin resultado aún»
 var GRUPOS={DR:['Desierta','Revocada'],PEND:['Cerrada','Suspendida']};
 var ETQ_GRUPO={DR:'Desiertas o revocadas',PEND:'Sin resultado aún (cerradas o suspendidas)'};
@@ -451,6 +461,7 @@ function prepararFilas(lics){
 function pasa(f,omitir){
   var l=f.l;
   if(F.q){var ts=norm(F.q).split(' ').filter(Boolean);for(var i=0;i<ts.length;i++){if(f.texto.indexOf(ts[i])<0)return false;}}
+  if(omitir!=='region' && F.region && l.reg!==F.region)return false;
   if(omitir!=='organismo' && F.organismo && l.organismo!==F.organismo)return false;
   if(omitir!=='comuna' && F.comuna && f.comuna!==F.comuna)return false;
   if(omitir!=='linea' && F.linea && l.linea!==F.linea)return false;
@@ -489,6 +500,8 @@ function llenarSelect(id,etiqueta,valores){
 function prepararFiltros(){
   var base=filas.filter(function(f){return !F.afin||f.l.afin;});
   var o=contar(base,function(f){return f.l.organismo;}), c=contar(base,function(f){return f.comuna;}), li=contar(base,function(f){return f.l.linea;});
+  if(REG.pais){var rg=contar(base,function(f){return f.l.reg;});
+    llenarSelect('#f-region','Todas las regiones',REG.lista.filter(function(r){return rg[r[0]];}).sort(function(a,b){return rg[b[0]]-rg[a[0]];}).map(function(r){return [r[0],r[1]+' ('+rg[r[0]]+')'];}));}
   llenarSelect('#f-organismo','Todos los organismos',ordenar(o).map(function(k){return [k,k+' ('+o[k]+')'];}));
   llenarSelect('#f-comuna','Todas las comunas',ordenar(c).map(function(k){return [k,k+' ('+c[k]+')'];}));
   llenarSelect('#f-linea','Todas las líneas',LINEAS.filter(function(k){return li[k];}).map(function(k){return [k,k+' ('+li[k]+')'];}));
@@ -656,7 +669,7 @@ function tabla(arr){
       '<td data-et="Licitación"><span class="pico" role="img" aria-label="Tipo de proyecto: '+esc(pj.t)+'" title="'+esc(pj.t)+'">'+iconoProy(pj)+'</span><span class="nombre">'+esc(l.nombre)+'</span>'+descripcionHtml(l)+
         (l.tipo_nombre?'<span class="tipo">'+esc(l.tipo_nombre)+'</span>':'')+
         (l.afin?'<span class="etq" title="'+esc(MOTIVOS[l.afin_motivo]||'Clasificación referencial')+'">Afín a construcción</span>':'')+(l.afin&&l.linea?'<span class="etq lin">'+esc(l.linea)+'</span>':'')+'</td>'+
-      '<td data-et="Organismo comprador"><span class="org">'+esc(l.organismo)+'</span>'+(l.unidad?'<span class="uni">'+esc(l.unidad)+'</span>':'')+'<span class="uni">'+esc(f.comuna||'Comuna no informada')+'</span></td>'+
+      '<td data-et="Organismo comprador"><span class="org">'+esc(l.organismo)+'</span>'+(l.unidad?'<span class="uni">'+esc(l.unidad)+'</span>':'')+'<span class="uni">'+esc(f.comuna||'Comuna no informada')+(REG.pais&&l.reg?' · '+esc(REG.cortoDe(l.reg)):'')+'</span></td>'+
       '<td data-et="Estado">'+estadoHtml(f)+'</td>'+
       '<td data-et="Empresa adjudicada">'+empresaHtml(f)+'</td>'+
       '<td class="monto" data-et="Monto adjudicado">'+montoHtml(f)+'</td>'+
@@ -664,7 +677,7 @@ function tabla(arr){
   }).join('');
   var est=$('#estado');
   if(!filas.length){
-    est.innerHTML='<div class="estado"><strong>Todavía no hay licitaciones cerradas en seguimiento</strong>Aparecerán a medida que las licitaciones de la región cierren y el panel registre su resultado.</div>';
+    est.innerHTML='<div class="estado"><strong>Todavía no hay licitaciones cerradas en seguimiento</strong>Aparecerán a medida que las licitaciones '+REG.deLugar+' cierren y el panel registre su resultado.</div>';
   } else if(!total){
     est.innerHTML='<div class="estado"><strong>No hay licitaciones con estos filtros</strong>Pruebe quitando algún filtro o use «Limpiar filtros».</div>';
   } else est.innerHTML='';
@@ -679,16 +692,16 @@ function render(){
 
 function exportarCSV(){
   var arr=filtradas().sort(cmp);
-  var cab=['ID','Licitación','Descripción','Organismo','Unidad compradora','Comuna','Sector','Línea de negocio','Tipo','Fecha de publicación','Fecha de cierre','Estado','Estado detectado el','Fecha de adjudicación','Oferentes','Empresa(s) adjudicada(s)','RUT','Monto adjudicado','Moneda','Monto estimado','Link ficha','Link acta'];
+  var cab=['ID','Licitación','Descripción','Organismo','Unidad compradora','Comuna','Región','Sector','Línea de negocio','Tipo','Fecha de publicación','Fecha de cierre','Estado','Estado detectado el','Fecha de adjudicación','Oferentes','Empresa(s) adjudicada(s)','RUT','Monto adjudicado','Moneda','Monto estimado','Link ficha','Link acta'];
   function q(v){v=String(v==null?'':v);return '"'+v.replace(/"/g,'""')+'"';}
   var lin=[cab.map(q).join(';')];
   arr.forEach(function(f){var l=f.l,a=f.adj||{};
-    lin.push([l.id,l.nombre,l.descripcion||'',l.organismo,l.unidad,f.comuna,l.sector,l.linea||'',l.tipo_nombre||'',fmtFecha(l.publicacion),fmtFecha(l.cierre),f.estado,fmtDia(l.estado_desde),a.fecha?fmtDia(a.fecha):'',a.oferentes==null?'':a.oferentes,
+    lin.push([l.id,l.nombre,l.descripcion||'',l.organismo,l.unidad,f.comuna,REG.nombreDe(l.reg||REG.slug),l.sector,l.linea||'',l.tipo_nombre||'',fmtFecha(l.publicacion),fmtFecha(l.cierre),f.estado,fmtDia(l.estado_desde),a.fecha?fmtDia(a.fecha):'',a.oferentes==null?'':a.oferentes,
       f.emp.map(function(e){return e.nombre;}).join(' | '),f.emp.map(function(e){return e.rut;}).join(' | '),a.monto==null?'':a.monto,a.monto==null?'':(l.moneda||'CLP'),l.monto==null?'':l.monto,urlSegura(l),urlActa(a)].map(q).join(';'));
   });
   var blob=new Blob(['\uFEFF'+lin.join('\r\n')],{type:'text/csv;charset=utf-8'});
   var a=document.createElement('a'), hoy=new Date().toISOString().slice(0,10);
-  a.href=URL.createObjectURL(blob); a.download='seguimiento_licitaciones_ohiggins_'+hoy+'.csv';
+  a.href=URL.createObjectURL(blob); a.download='seguimiento_licitaciones_'+REG.slug+'_'+hoy+'.csv';
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(function(){URL.revokeObjectURL(a.href);},2000);
 }
 
@@ -702,10 +715,10 @@ function contarAlcance(){
 }
 
 function ligar(){
-  var map={'#f-organismo':'organismo','#f-comuna':'comuna','#f-linea':'linea','#f-periodo':'periodo'};
+  var map={'#f-region':'region','#f-organismo':'organismo','#f-comuna':'comuna','#f-linea':'linea','#f-periodo':'periodo'};
   Object.keys(map).forEach(function(id){$(id).addEventListener('change',function(e){F[map[id]]=e.target.value;pagina=1;render();});});
   var t; $('#f-q').addEventListener('input',function(e){clearTimeout(t);var v=e.target.value;t=setTimeout(function(){F.q=v;pagina=1;render();},180);});
-  document.querySelectorAll('.seg').forEach(function(b){b.addEventListener('click',function(){F.afin=b.getAttribute('data-alc')==='1';sincAlcance();prepararFiltros();pagina=1;render();});});
+  document.querySelectorAll('.seg').forEach(function(b){b.addEventListener('click',function(){if(b.disabled)return;F.afin=b.getAttribute('data-alc')==='1';sincAlcance();prepararFiltros();pagina=1;render();});});
   $('#limpiar').addEventListener('click',function(){
     F=Object.assign({},F0);
     $('#f-q').value='';sincAlcance();prepararFiltros();Object.keys(map).forEach(function(id){$(id).value='';});
@@ -733,15 +746,16 @@ function ligar(){
 }
 
 function iniciar(d){
-  datos=d; filas=prepararFilas(d.licitaciones||[]);
+  datos=d; prepararComunas(d.licitaciones||[]); filas=prepararFilas(d.licitaciones||[]);
+  $('#w-region').hidden=!REG.pais;
   $('#actualizado').textContent='Actualizado: '+(d.generado_texto||'—')+' (hora de Chile)';
-  $('#avisos').innerHTML='<div class="aviso info" role="note">Aquí se sigue lo que ocurre con las licitaciones de la región <strong>después de su cierre</strong>: si fueron adjudicadas, declaradas desiertas o revocadas, y a qué empresa y por qué monto. Incluye las licitaciones que el panel registró desde el <strong>'+esc(fmtDia(d.desde))+'</strong>; el resultado lo informa el organismo comprador y puede demorar semanas.</div>';
+  $('#avisos').innerHTML='<div class="aviso info" role="note">Aquí se sigue lo que ocurre con las licitaciones '+REG.deLugar+' <strong>después de su cierre</strong>: si fueron adjudicadas, declaradas desiertas o revocadas, y a qué empresa y por qué monto. Incluye las licitaciones que el panel registró desde el <strong>'+esc(fmtDia(d.desde))+'</strong>; el resultado lo informa el organismo comprador y puede demorar semanas.'+(REG.esOH?'':' La región es la de la unidad que compra, no necesariamente la del lugar de la obra.')+'</div>';
   $('#pie-datos').textContent='Licitaciones en seguimiento: '+nf.format(filas.length)+'.';
   prepararFiltros(); contarAlcance(); sincAlcance(); ligar(); render();
 }
 
-fetch('cerradas.json?v='+Date.now(),{cache:'no-store'})
-  .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
+REG.montar({titulo:'Seguimiento de licitaciones cerradas',metrica:'cerradas'});
+REG.cerradas()
   .then(iniciar)
   .catch(function(e){
     $('#actualizado').textContent='Sin datos';
