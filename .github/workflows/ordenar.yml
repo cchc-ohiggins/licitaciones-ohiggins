@@ -1,0 +1,36 @@
+name: Ordenar archivos subidos (una sola vez)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ordenar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar el repositorio
+        uses: actions/checkout@v4
+
+      - name: Mover los archivos a sus carpetas
+        run: |
+          mkdir -p docs/img/regiones docs/vendor/fonts
+          for f in index.html seguimiento.html region.js comunas.js tema.css escenas.js; do
+            if [ -f "$f" ]; then git mv -f "$f" "docs/$f"; fi
+          done
+          for f in *.jpg; do
+            if [ -f "$f" ]; then git mv -f "$f" "docs/img/regiones/$f"; fi
+          done
+          for f in *.woff2; do
+            if [ -f "$f" ]; then git mv -f "$f" "docs/vendor/fonts/$f"; fi
+          done
+          git status --short
+
+      - name: Guardar los cambios
+        run: |
+          git config user.name "panel-licitaciones"
+          git config user.email "panel-licitaciones@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || git commit -m "Ordenar archivos en docs, img y vendor"
+          git push
